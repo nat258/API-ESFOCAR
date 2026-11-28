@@ -32,14 +32,3 @@ build/
 ### VS Code ###
 .vscode/
 
-### Seguridad y credenciales ###
-.env
-.env.*
-!.env.example
-application-local.properties
-application-local.yml
-application-local.yaml
-*.jks
-*.p12
-*.key
-*.pem
