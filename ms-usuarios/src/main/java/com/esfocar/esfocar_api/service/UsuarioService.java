@@ -1,0 +1,303 @@
+
+package com.esfocar.esfocar_api.service;
+
+import com.esfocar.esfocar_api.entity.Usuario;
+import com.esfocar.esfocar_api.entity.Rol;
+import com.esfocar.esfocar_api.repository.UsuarioRepository;
+import com.esfocar.esfocar_api.repository.RolRepository;
+import com.esfocar.esfocar_api.dto.RegistroUsuarioDTO;
+import com.esfocar.esfocar_api.dto.ActualizarUsuarioDTO;
+import com.esfocar.esfocar_api.dto.UsuarioDTO;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+
+import lombok.RequiredArgsConstructor;
+
+import java.util.List;
+import java.util.Locale;
+import java.nio.charset.StandardCharsets;
+
+@Service
+@RequiredArgsConstructor
+public class UsuarioService {
+
+    private final UsuarioRepository usuarioRepository;
+    private final RolRepository rolRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    // ==========================================
+    // REGISTRAR ESTUDIANTE
+    // ==========================================
+
+    @Transactional
+    public UsuarioDTO registrarUsuario(RegistroUsuarioDTO dto) {
+
+        String run = normalizarRun(dto.getRun());
+
+        if (!validarRun(run)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El RUN ingresado no es valido");
+        }
+
+        String correo = dto.getCorreo()
+                .trim().toLowerCase(Locale.ROOT);
+
+        if (usuarioRepository.existsByRun(run)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "El RUN ya se encuentra registrado");
+        }
+
+        if (usuarioRepository.existsByCorreoIgnoreCase(correo)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "El correo ya se encuentra registrado");
+        }
+
+        if (dto.getPassword().getBytes(
+                StandardCharsets.UTF_8).length > 72) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "La contrasena supera el limite permitido");
+        }
+
+        Rol rol = rolRepository.findByNombre("ESTUDIANTE")
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "No se encontro el rol ESTUDIANTE"));
+
+        Usuario usuario = new Usuario();
+
+        usuario.setRun(run);
+        usuario.setPrimerNombre(dto.getPrimerNombre().trim());
+        usuario.setSegundoNombre(dto.getSegundoNombre());
+        usuario.setPrimerApellido(dto.getPrimerApellido().trim());
+        usuario.setSegundoApellido(dto.getSegundoApellido());
+        usuario.setCorreo(correo);
+
+        usuario.setPasswordHash(
+                passwordEncoder.encode(dto.getPassword()));
+
+        usuario.setTelefono(dto.getTelefono());
+        usuario.setFechaNacimiento(dto.getFechaNacimiento());
+        usuario.setDireccion(dto.getDireccion());
+        usuario.setRol(rol);
+        usuario.setActivo(true);
+
+        Usuario guardado = usuarioRepository.save(usuario);
+
+        return convertirADTO(guardado);
+    }
+
+    // ==========================================
+    // LISTAR ESTUDIANTES ACTIVOS
+    // ==========================================
+
+    @Transactional(readOnly = true)
+    public List<UsuarioDTO> listarEstudiantes() {
+
+        return usuarioRepository
+                .findByRol_NombreAndActivoTrue("ESTUDIANTE")
+                .stream()
+                .map(this::convertirADTO)
+                .toList();
+    }
+
+    // ==========================================
+    // BUSCAR USUARIO POR ID
+    // ==========================================
+
+    @Transactional(readOnly = true)
+    public UsuarioDTO buscarPorId(Integer id) {
+
+        Usuario usuario = obtenerUsuarioActivo(id);
+
+        return convertirADTO(usuario);
+    }
+
+    // ==========================================
+    // ACTUALIZAR DATOS DEL USUARIO
+    // ==========================================
+
+    @Transactional
+    public UsuarioDTO actualizarUsuario(
+            Integer id, ActualizarUsuarioDTO dto) {
+
+        Usuario usuario = obtenerUsuarioActivo(id);
+
+        String correo = dto.getCorreo()
+                .trim().toLowerCase(Locale.ROOT);
+
+        usuarioRepository.findByCorreoIgnoreCase(correo)
+                .ifPresent(existente -> {
+
+                    if (!existente.getIdUsuario().equals(id)) {
+                        throw new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "El correo ya se encuentra registrado");
+                    }
+                });
+
+        usuario.setPrimerNombre(dto.getPrimerNombre().trim());
+        usuario.setSegundoNombre(dto.getSegundoNombre());
+        usuario.setPrimerApellido(dto.getPrimerApellido().trim());
+        usuario.setSegundoApellido(dto.getSegundoApellido());
+        usuario.setCorreo(correo);
+        usuario.setTelefono(dto.getTelefono());
+        usuario.setFechaNacimiento(dto.getFechaNacimiento());
+        usuario.setDireccion(dto.getDireccion());
+        usuario.setFotoPerfilUrl(dto.getFotoPerfilUrl());
+
+        Usuario actualizado = usuarioRepository.save(usuario);
+
+        return convertirADTO(actualizado);
+    }
+
+    // ==========================================
+    // DESACTIVAR ESTUDIANTE
+    // ==========================================
+
+    @Transactional
+    public void desactivarUsuario(Integer id) {
+
+        Usuario usuario = obtenerUsuarioActivo(id);
+
+        if (!"ESTUDIANTE".equals(usuario.getRol().getNombre())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Solo se permite desactivar estudiantes");
+        }
+
+        usuario.setActivo(false);
+
+        usuarioRepository.save(usuario);
+    }
+
+    // ==========================================
+    // OBTENER USUARIO ACTIVO
+    // ==========================================
+
+    private Usuario obtenerUsuarioActivo(Integer id) {
+
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Usuario no encontrado"));
+
+        if (!Boolean.TRUE.equals(usuario.getActivo())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "El usuario no se encuentra activo");
+        }
+
+        return usuario;
+    }
+
+    // ==========================================
+    // NORMALIZAR RUN
+    // ==========================================
+
+    public String normalizarRun(String run) {
+
+        if (run == null) {
+            return "";
+        }
+
+        String limpio = run.trim()
+                .replace(".", "")
+                .replace("-", "")
+                .replace(" ", "")
+                .toUpperCase(Locale.ROOT);
+
+        if (limpio.length() < 2) {
+            return limpio;
+        }
+
+        return limpio.substring(0, limpio.length() - 1)
+                + "-"
+                + limpio.charAt(limpio.length() - 1);
+    }
+
+    // ==========================================
+    // VALIDAR RUN MEDIANTE MODULO 11
+    // ==========================================
+
+    public boolean validarRun(String run) {
+
+        if (run == null ||
+                !run.matches("^[1-9][0-9]{0,7}-[0-9K]$")) {
+            return false;
+        }
+
+        String[] partes = run.split("-");
+
+        String cuerpo = partes[0];
+        char dvIngresado = partes[1].charAt(0);
+
+        int suma = 0;
+        int multiplicador = 2;
+
+        for (int i = cuerpo.length() - 1; i >= 0; i--) {
+
+            int digito = Character.getNumericValue(
+                    cuerpo.charAt(i));
+
+            suma += digito * multiplicador;
+
+            multiplicador++;
+
+            if (multiplicador > 7) {
+                multiplicador = 2;
+            }
+        }
+
+        int resultado = 11 - (suma % 11);
+
+        char dvCalculado;
+
+        if (resultado == 11) {
+            dvCalculado = '0';
+        } else if (resultado == 10) {
+            dvCalculado = 'K';
+        } else {
+            dvCalculado = Character.forDigit(resultado, 10);
+        }
+
+        return dvIngresado == dvCalculado;
+    }
+
+    // ==========================================
+    // CONVERTIR ENTIDAD A DTO
+    // ==========================================
+
+    public UsuarioDTO convertirADTO(Usuario usuario) {
+
+        UsuarioDTO dto = new UsuarioDTO();
+
+        dto.setIdUsuario(usuario.getIdUsuario());
+        dto.setRun(usuario.getRun());
+        dto.setPrimerNombre(usuario.getPrimerNombre());
+        dto.setSegundoNombre(usuario.getSegundoNombre());
+        dto.setPrimerApellido(usuario.getPrimerApellido());
+        dto.setSegundoApellido(usuario.getSegundoApellido());
+        dto.setCorreo(usuario.getCorreo());
+        dto.setTelefono(usuario.getTelefono());
+        dto.setFechaNacimiento(usuario.getFechaNacimiento());
+        dto.setDireccion(usuario.getDireccion());
+        dto.setFotoPerfilUrl(usuario.getFotoPerfilUrl());
+        dto.setRol(usuario.getRol().getNombre());
+        dto.setActivo(usuario.getActivo());
+        dto.setFechaRegistro(usuario.getFechaRegistro());
+        dto.setFechaActualizacion(usuario.getFechaActualizacion());
+
+        return dto;
+    }
+}
