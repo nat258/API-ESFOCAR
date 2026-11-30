@@ -3,11 +3,16 @@ package com.esfocar.esfocar_api.service;
 
 import com.esfocar.esfocar_api.entity.Usuario;
 import com.esfocar.esfocar_api.entity.Rol;
+
 import com.esfocar.esfocar_api.repository.UsuarioRepository;
 import com.esfocar.esfocar_api.repository.RolRepository;
+
 import com.esfocar.esfocar_api.dto.RegistroUsuarioDTO;
 import com.esfocar.esfocar_api.dto.ActualizarUsuarioDTO;
 import com.esfocar.esfocar_api.dto.UsuarioDTO;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,49 +34,66 @@ public class UsuarioService {
     private final RolRepository rolRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     // ==========================================
-    // REGISTRAR ESTUDIANTE
+    // REGISTRAR NUEVO ESTUDIANTE
     // ==========================================
 
     @Transactional
-    public UsuarioDTO registrarUsuario(RegistroUsuarioDTO dto) {
+    public UsuarioDTO registrarUsuario(
+            RegistroUsuarioDTO dto) {
 
+        // Normalizar y validar RUN
         String run = normalizarRun(dto.getRun());
 
         if (!validarRun(run)) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "El RUN ingresado no es valido");
         }
 
+        // Normalizar correo
         String correo = dto.getCorreo()
-                .trim().toLowerCase(Locale.ROOT);
+                .trim()
+                .toLowerCase(Locale.ROOT);
 
+        // Verificar RUN duplicado
         if (usuarioRepository.existsByRun(run)) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "El RUN ya se encuentra registrado");
         }
 
+        // Verificar correo duplicado
         if (usuarioRepository.existsByCorreoIgnoreCase(correo)) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "El correo ya se encuentra registrado");
         }
 
-        if (dto.getPassword().getBytes(
-                StandardCharsets.UTF_8).length > 72) {
+        // Verificar limite de BCrypt
+        if (dto.getPassword()
+                .getBytes(StandardCharsets.UTF_8).length > 72) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "La contrasena supera el limite permitido");
         }
 
-        Rol rol = rolRepository.findByNombre("ESTUDIANTE")
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.INTERNAL_SERVER_ERROR,
-                        "No se encontro el rol ESTUDIANTE"));
+        // Asignar automaticamente el rol ESTUDIANTE
+        Rol rol = rolRepository
+                .findByNombre("ESTUDIANTE")
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.INTERNAL_SERVER_ERROR,
+                                "No se encontro el rol ESTUDIANTE"));
 
+        // Crear entidad Usuario
         Usuario usuario = new Usuario();
 
         usuario.setRun(run);
@@ -81,6 +103,7 @@ public class UsuarioService {
         usuario.setSegundoApellido(dto.getSegundoApellido());
         usuario.setCorreo(correo);
 
+        // Proteger contrasena mediante BCrypt
         usuario.setPasswordHash(
                 passwordEncoder.encode(dto.getPassword()));
 
@@ -90,7 +113,12 @@ public class UsuarioService {
         usuario.setRol(rol);
         usuario.setActivo(true);
 
-        Usuario guardado = usuarioRepository.save(usuario);
+        // Guardar usuario en Neon
+        Usuario guardado =
+                usuarioRepository.saveAndFlush(usuario);
+
+        // Recuperar valores generados por PostgreSQL
+        entityManager.refresh(guardado);
 
         return convertirADTO(guardado);
     }
@@ -122,28 +150,37 @@ public class UsuarioService {
     }
 
     // ==========================================
-    // ACTUALIZAR DATOS DEL USUARIO
+    // ACTUALIZAR USUARIO
     // ==========================================
 
     @Transactional
     public UsuarioDTO actualizarUsuario(
-            Integer id, ActualizarUsuarioDTO dto) {
+            Integer id,
+            ActualizarUsuarioDTO dto) {
 
+        // Buscar usuario activo
         Usuario usuario = obtenerUsuarioActivo(id);
 
+        // Normalizar correo
         String correo = dto.getCorreo()
-                .trim().toLowerCase(Locale.ROOT);
+                .trim()
+                .toLowerCase(Locale.ROOT);
 
-        usuarioRepository.findByCorreoIgnoreCase(correo)
+        // Verificar que el correo no pertenezca
+        // a otro usuario
+        usuarioRepository
+                .findByCorreoIgnoreCase(correo)
                 .ifPresent(existente -> {
 
                     if (!existente.getIdUsuario().equals(id)) {
+
                         throw new ResponseStatusException(
                                 HttpStatus.CONFLICT,
                                 "El correo ya se encuentra registrado");
                     }
                 });
 
+        // Actualizar datos personales
         usuario.setPrimerNombre(dto.getPrimerNombre().trim());
         usuario.setSegundoNombre(dto.getSegundoNombre());
         usuario.setPrimerApellido(dto.getPrimerApellido().trim());
@@ -154,13 +191,20 @@ public class UsuarioService {
         usuario.setDireccion(dto.getDireccion());
         usuario.setFotoPerfilUrl(dto.getFotoPerfilUrl());
 
-        Usuario actualizado = usuarioRepository.save(usuario);
+        // Guardar modificaciones en Neon
+        Usuario actualizado =
+                usuarioRepository.saveAndFlush(usuario);
+
+        // Recuperar fecha de actualizacion
+        // generada por PostgreSQL
+        entityManager.refresh(actualizado);
 
         return convertirADTO(actualizado);
     }
 
     // ==========================================
     // DESACTIVAR ESTUDIANTE
+    // ELIMINACION LOGICA
     // ==========================================
 
     @Transactional
@@ -168,13 +212,16 @@ public class UsuarioService {
 
         Usuario usuario = obtenerUsuarioActivo(id);
 
-        if (!"ESTUDIANTE".equals(usuario.getRol().getNombre())) {
+        // Impedir la desactivacion de administradores
+        if (!"ESTUDIANTE".equals(
+                usuario.getRol().getNombre())) {
 
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Solo se permite desactivar estudiantes");
         }
 
+        // Desactivar sin eliminar el registro
         usuario.setActivo(false);
 
         usuarioRepository.save(usuario);
@@ -186,10 +233,12 @@ public class UsuarioService {
 
     private Usuario obtenerUsuarioActivo(Integer id) {
 
-        Usuario usuario = usuarioRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Usuario no encontrado"));
+        Usuario usuario = usuarioRepository
+                .findById(id)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Usuario no encontrado"));
 
         if (!Boolean.TRUE.equals(usuario.getActivo())) {
 
@@ -211,7 +260,8 @@ public class UsuarioService {
             return "";
         }
 
-        String limpio = run.trim()
+        String limpio = run
+                .trim()
                 .replace(".", "")
                 .replace("-", "")
                 .replace(" ", "")
@@ -232,8 +282,10 @@ public class UsuarioService {
 
     public boolean validarRun(String run) {
 
+        // Validar formato
         if (run == null ||
                 !run.matches("^[1-9][0-9]{0,7}-[0-9K]$")) {
+
             return false;
         }
 
@@ -245,12 +297,11 @@ public class UsuarioService {
         int suma = 0;
         int multiplicador = 2;
 
+        // Recorrer RUN de derecha a izquierda
         for (int i = cuerpo.length() - 1; i >= 0; i--) {
 
-            int digito = Character.getNumericValue(
-                    cuerpo.charAt(i));
-
-            suma += digito * multiplicador;
+            suma += Character.getNumericValue(
+                    cuerpo.charAt(i)) * multiplicador;
 
             multiplicador++;
 
@@ -264,10 +315,15 @@ public class UsuarioService {
         char dvCalculado;
 
         if (resultado == 11) {
+
             dvCalculado = '0';
+
         } else if (resultado == 10) {
+
             dvCalculado = 'K';
+
         } else {
+
             dvCalculado = Character.forDigit(resultado, 10);
         }
 
@@ -275,7 +331,7 @@ public class UsuarioService {
     }
 
     // ==========================================
-    // CONVERTIR ENTIDAD A DTO
+    // CONVERTIR ENTIDAD USUARIO A DTO
     // ==========================================
 
     public UsuarioDTO convertirADTO(Usuario usuario) {
