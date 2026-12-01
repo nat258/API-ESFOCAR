@@ -24,15 +24,12 @@ public class UsuarioController {
 
     private final UsuarioService usuarioService;
 
-
     // CONSULTAR PERFIL PROPIO
-    
-
     @GetMapping("/perfil")
     public ResponseEntity<UsuarioDTO> obtenerPerfil(
             Authentication authentication) {
 
-        Integer idUsuario = Integer.valueOf( // Obtener el ID del usuario autenticado desde el objeto Authentication proporcionado por Spring Security, que contiene información sobre el usuario actualmente autenticado, incluyendo su nombre de usuario (en este caso, el ID del usuario).   
+        Integer idUsuario = Integer.valueOf(
                 authentication.getName());
 
         UsuarioDTO usuario =
@@ -41,10 +38,7 @@ public class UsuarioController {
         return ResponseEntity.ok(usuario);
     }
 
-    
     // ACTUALIZAR PERFIL PROPIO
-    
-
     @PutMapping("/perfil")
     public ResponseEntity<UsuarioDTO> actualizarPerfil(
             Authentication authentication,
@@ -60,11 +54,8 @@ public class UsuarioController {
         return ResponseEntity.ok(usuario);
     }
 
-   
     // LISTAR ESTUDIANTES
     // SOLO ADMINISTRADOR
-    
-
     @GetMapping
     public ResponseEntity<List<UsuarioDTO>>
             listarEstudiantes() {
@@ -73,11 +64,8 @@ public class UsuarioController {
                 usuarioService.listarEstudiantes());
     }
 
-    
     // BUSCAR ESTUDIANTE POR ID
     // SOLO ADMINISTRADOR
-    
-
     @GetMapping("/{id}")
     public ResponseEntity<UsuarioDTO> buscarEstudiante(
             @PathVariable("id") Integer id) {
@@ -88,14 +76,11 @@ public class UsuarioController {
 
     // ACTUALIZAR ESTUDIANTE
     // SOLO ADMINISTRADOR
-    
-
     @PutMapping("/{id}")
     public ResponseEntity<UsuarioDTO> actualizarEstudiante(
             @PathVariable("id") Integer id,
             @Valid @RequestBody ActualizarUsuarioDTO dto) {
 
-        // Verificar que corresponda a un estudiante
         obtenerEstudiante(id);
 
         UsuarioDTO usuario =
@@ -104,11 +89,8 @@ public class UsuarioController {
         return ResponseEntity.ok(usuario);
     }
 
-  
     // DESACTIVAR ESTUDIANTE
     // SOLO ADMINISTRADOR
-  
-
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> desactivarEstudiante(
             @PathVariable("id") Integer id) {
@@ -118,10 +100,7 @@ public class UsuarioController {
         return ResponseEntity.noContent().build();
     }
 
-   
     // VERIFICAR ROL DEL USUARIO CONSULTADO
-    
-
     private UsuarioDTO obtenerEstudiante(Integer id) {
 
         UsuarioDTO usuario =
@@ -135,5 +114,15 @@ public class UsuarioController {
         }
 
         return usuario;
+    }
+
+    // VALIDAR SI UN USUARIO EXISTE Y ESTA ACTIVO
+    @GetMapping("/{id}/validacion")
+    public ResponseEntity<Void> validarUsuarioActivo(
+            @PathVariable Integer id) {
+
+        usuarioService.validarUsuarioActivo(id);
+
+        return ResponseEntity.noContent().build();
     }
 }

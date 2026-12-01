@@ -29,6 +29,7 @@ public class DocumentoService {
 
     private final DocumentoRepository documentoRepository;
     private final CategoriaRepository categoriaRepository;
+    private final UsuarioClient usuarioClient;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -75,6 +76,8 @@ public class DocumentoService {
                         new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
                                 "Categoria no encontrada"));
+
+        usuarioClient.validarUsuarioActivo(dto.getIdUsuarioCreador());
 
         // Crear entidad Documento
         Documento documento = new Documento();
