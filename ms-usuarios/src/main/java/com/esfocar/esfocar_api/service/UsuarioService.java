@@ -149,6 +149,11 @@ public class UsuarioService {
         return convertirADTO(usuario);
     }
 
+    @Transactional(readOnly = true)
+    public void validarUsuarioActivo(Integer id) {
+        obtenerUsuarioActivo(id);
+    }
+
     // ==========================================
     // ACTUALIZAR USUARIO
     // ==========================================
