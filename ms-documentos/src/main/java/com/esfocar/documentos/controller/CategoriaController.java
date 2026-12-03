@@ -6,6 +6,7 @@ import com.esfocar.documentos.dto.CrearCategoriaDTO;
 import com.esfocar.documentos.dto.ActualizarCategoriaDTO;
 
 import com.esfocar.documentos.service.CategoriaService;
+import com.esfocar.documentos.service.UsuarioClient;
 
 import jakarta.validation.Valid;
 
@@ -23,6 +24,7 @@ import java.util.List;
 public class CategoriaController {
 
     private final CategoriaService categoriaService;
+    private final UsuarioClient usuarioClient;
 
     // ==========================================
     // LISTAR CATEGORIAS ACTIVAS
@@ -55,7 +57,11 @@ public class CategoriaController {
 
     @PostMapping
     public ResponseEntity<CategoriaDTO> registrarCategoria(
+            @RequestHeader(value = "Authorization", required = false)
+            String authorization,
             @Valid @RequestBody CrearCategoriaDTO dto) {
+
+        usuarioClient.validarAdministrador(authorization);
 
         // Registrar nueva categoria
         CategoriaDTO categoria =
@@ -71,8 +77,12 @@ public class CategoriaController {
 
     @PutMapping("/{id}")
     public ResponseEntity<CategoriaDTO> actualizarCategoria(
+            @RequestHeader(value = "Authorization", required = false)
+            String authorization,
             @PathVariable("id") Integer id,
             @Valid @RequestBody ActualizarCategoriaDTO dto) {
+
+        usuarioClient.validarAdministrador(authorization);
 
         // Actualizar categoria existente
         CategoriaDTO categoria =
@@ -88,7 +98,11 @@ public class CategoriaController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> desactivarCategoria(
+            @RequestHeader(value = "Authorization", required = false)
+            String authorization,
             @PathVariable("id") Integer id) {
+
+        usuarioClient.validarAdministrador(authorization);
 
         // Desactivar categoria sin eliminarla
         categoriaService.desactivarCategoria(id);

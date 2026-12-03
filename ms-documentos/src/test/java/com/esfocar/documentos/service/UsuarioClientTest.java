@@ -19,6 +19,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 
 class UsuarioClientTest {
@@ -86,6 +87,60 @@ class UsuarioClientTest {
                 () -> usuarioClient.validarUsuarioActivo(5));
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        server.verify();
+    }
+
+    @Test
+    void forwardsJwtAndAcceptsAdministratorProfile() {
+        String authorization = "Bearer jwt-admin";
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(UsuarioClient.TOKEN_HEADER, SERVICE_TOKEN))
+                .andExpect(header("Authorization", authorization))
+                .andRespond(withSuccess(
+                        "{\"rol\":\"ADMINISTRADOR\"}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+
+        assertDoesNotThrow(
+                () -> usuarioClient.validarAdministrador(authorization));
+        server.verify();
+    }
+
+    @Test
+    void rejectsStudentProfile() {
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andRespond(withSuccess(
+                        "{\"rol\":\"ESTUDIANTE\"}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> usuarioClient.validarAdministrador("Bearer jwt-estudiante"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        server.verify();
+    }
+
+    @Test
+    void rejectsMissingJwtWithoutCallingUsersService() {
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> usuarioClient.validarAdministrador(null));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+        server.verify();
+    }
+
+    @Test
+    void mapsInvalidJwtToUnauthorized() {
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> usuarioClient.validarAdministrador("Bearer jwt-invalido"));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
         server.verify();
     }
 }
