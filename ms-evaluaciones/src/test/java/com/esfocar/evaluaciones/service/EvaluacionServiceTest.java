@@ -11,6 +11,7 @@ import java.util.Optional;
 
 import com.esfocar.evaluaciones.config.EvaluacionConfig;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.RespuestaCorregida;
+import com.esfocar.evaluaciones.dto.EvaluacionDtos.InicioSimulacro;
 import com.esfocar.evaluaciones.entity.Alternativa;
 import com.esfocar.evaluaciones.entity.Ensayo;
 import com.esfocar.evaluaciones.entity.EnsayoPreguntaId;
@@ -160,20 +161,31 @@ class EvaluacionServiceTest {
 
     @Test
     void doesNotAllowAccessToAnotherUsersAttempt() {
-        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+        Integer adminId = 7;
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, adminId))
                 .thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
                 () -> service.registrarRespuesta(
-                        INTENTO_ID, USUARIO_ID, PREGUNTA_ID, ALTERNATIVA_ID));
+                        INTENTO_ID, adminId, PREGUNTA_ID, ALTERNATIVA_ID));
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(intentoRepository).bloquearDeUsuario(INTENTO_ID, adminId);
         verify(respuestaRepository, never()).saveAndFlush(any());
     }
 
     @Test
     void rejectsFinalizedAttemptsAndAttemptsPastTheirDeadline() {
+        Intento abandonado = intento(EstadoIntento.ABANDONADO, 1);
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(abandonado));
+        ResponseStatusException abandonadoException = assertThrows(
+                ResponseStatusException.class,
+                () -> service.registrarRespuesta(
+                        INTENTO_ID, USUARIO_ID, PREGUNTA_ID, ALTERNATIVA_ID));
+        assertEquals(HttpStatus.CONFLICT, abandonadoException.getStatusCode());
+
         Intento finalizado = intento(EstadoIntento.FINALIZADO, 1);
         when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
                 .thenReturn(Optional.of(finalizado));
@@ -221,6 +233,22 @@ class EvaluacionServiceTest {
 
         assertEquals("FINALIZADO", resultado.estado());
         assertEquals(OffsetDateTime.now(clock), intento.getFechaTermino());
+    }
+
+    @Test
+    void abandonsOnlyTheOwnedInProgressAttempt() {
+        Intento intento = intento(EstadoIntento.EN_PROGRESO, ENSAYO_ID);
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(intento));
+        when(intentoRepository.saveAndFlush(intento)).thenReturn(intento);
+        when(ensayoRepository.findById(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+
+        var resultado = service.abandonarIntento(INTENTO_ID, USUARIO_ID);
+
+        assertEquals("ABANDONADO", resultado.estado());
+        assertEquals(OffsetDateTime.now(clock), intento.getFechaTermino());
+        verify(intentoRepository).bloquearDeUsuario(INTENTO_ID, USUARIO_ID);
     }
 
     @Test
@@ -400,9 +428,9 @@ class EvaluacionServiceTest {
 
     @Test
     void simulatorStartCannotStartTriviaAndBypassItsDailyLimit() {
-        when(ensayoRepository.findByIdEnsayoAndTipoEvaluacionAndActivoTrueAndPublicadoTrue(
-                51, TipoEvaluacion.SIMULACRO))
-                .thenReturn(Optional.empty());
+        Ensayo trivia = ensayo(TipoEvaluacion.TRIVIA);
+        trivia.setIdEnsayo(51);
+        when(ensayoRepository.bloquearPorId(51)).thenReturn(Optional.of(trivia));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
@@ -410,6 +438,106 @@ class EvaluacionServiceTest {
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
         verify(intentoRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createsASimulationAttemptWhenNoAttemptIsInProgress() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        when(ensayoRepository.bloquearPorId(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+        when(intentoRepository
+                .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
+                        USUARIO_ID, ENSAYO_ID, EstadoIntento.EN_PROGRESO))
+                .thenReturn(Optional.empty());
+        when(ensayoPreguntaRepository.countByIdIdEnsayo(ENSAYO_ID)).thenReturn(5L);
+        when(intentoRepository.saveAndFlush(any(Intento.class)))
+                .thenAnswer(invocation -> {
+                    Intento intento = invocation.getArgument(0);
+                    intento.setIdIntento(INTENTO_ID);
+                    return intento;
+                });
+
+        InicioSimulacro inicio = service.iniciarSimulacro(ENSAYO_ID, USUARIO_ID);
+
+        assertTrue(inicio.creado());
+        assertEquals(INTENTO_ID, inicio.intento().idIntento());
+        assertEquals("EN_PROGRESO", inicio.intento().estado());
+        verify(ensayoRepository).bloquearPorId(ENSAYO_ID);
+        verify(intentoRepository).saveAndFlush(any(Intento.class));
+    }
+
+    @Test
+    void returnsTheExistingInProgressAttemptInsteadOfCreatingADuplicate() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        Intento existente = intento(EstadoIntento.EN_PROGRESO, ENSAYO_ID);
+        when(ensayoRepository.bloquearPorId(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+        when(intentoRepository
+                .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
+                        USUARIO_ID, ENSAYO_ID, EstadoIntento.EN_PROGRESO))
+                .thenReturn(Optional.of(existente));
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(existente));
+
+        InicioSimulacro inicio = service.iniciarSimulacro(ENSAYO_ID, USUARIO_ID);
+
+        assertFalse(inicio.creado());
+        assertEquals(INTENTO_ID, inicio.intento().idIntento());
+        assertFalse(inicio.intento().expirado());
+        verify(intentoRepository, never()).saveAndFlush(any());
+        verify(ensayoPreguntaRepository, never()).countByIdIdEnsayo(ENSAYO_ID);
+    }
+
+    @Test
+    void returnsAnExpiredInProgressAttemptWithoutCreatingAnother() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        Intento existente = intento(
+                EstadoIntento.EN_PROGRESO,
+                ENSAYO_ID,
+                OffsetDateTime.now(clock).minusMinutes(16));
+        when(ensayoRepository.bloquearPorId(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+        when(intentoRepository
+                .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
+                        USUARIO_ID, ENSAYO_ID, EstadoIntento.EN_PROGRESO))
+                .thenReturn(Optional.of(existente));
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(existente));
+
+        InicioSimulacro inicio = service.iniciarSimulacro(ENSAYO_ID, USUARIO_ID);
+
+        assertFalse(inicio.creado());
+        assertTrue(inicio.intento().expirado());
+        verify(intentoRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void usesTheSantiagoDateAtTheLocalMidnightBoundary() {
+        LocalDate fechaSantiago = LocalDate.of(2026, 12, 3);
+        Ensayo trivia = ensayo(TipoEvaluacion.TRIVIA);
+        trivia.setIdEnsayo(51);
+        trivia.setFechaTrivia(fechaSantiago);
+        Clock limiteSantiago = Clock.fixed(
+                Instant.parse("2026-12-04T02:59:59Z"),
+                ZoneId.of("UTC"));
+        EvaluacionService servicioConLimite = new EvaluacionService(
+                ensayoRepository,
+                ensayoPreguntaRepository,
+                intentoRepository,
+                preguntaRepository,
+                alternativaRepository,
+                respuestaRepository,
+                resultadosRepository,
+                limiteSantiago);
+        when(ensayoRepository.findByTipoEvaluacionAndFechaTrivia(
+                TipoEvaluacion.TRIVIA, fechaSantiago))
+                .thenReturn(Optional.of(trivia));
+        when(ensayoRepository.bloquearPorId(51)).thenReturn(Optional.of(trivia));
+        when(ensayoPreguntaRepository.countByIdIdEnsayo(51)).thenReturn(5L);
+        when(ensayoPreguntaRepository.contarPreguntasTriviaInvalidas(51)).thenReturn(0L);
+        when(intentoRepository.findByIdUsuarioAndFechaTrivia(USUARIO_ID, fechaSantiago))
+                .thenReturn(Optional.empty());
+
+        var hoy = servicioConLimite.obtenerTriviaHoy(USUARIO_ID);
+
+        assertEquals(fechaSantiago, hoy.fecha());
     }
 
     @Test
@@ -499,6 +627,24 @@ class EvaluacionServiceTest {
     }
 
     @Test
+    void reportsExpectedNotFoundWhenThereIsNoInProgressSimulation() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        when(ensayoRepository.findByIdEnsayoAndTipoEvaluacionAndActivoTrueAndPublicadoTrue(
+                ENSAYO_ID, TipoEvaluacion.SIMULACRO))
+                .thenReturn(Optional.of(ensayo));
+        when(intentoRepository
+                .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
+                        USUARIO_ID, ENSAYO_ID, EstadoIntento.EN_PROGRESO))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.obtenerIntentoEnProgreso(ENSAYO_ID, USUARIO_ID));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
     void rejectsTriviaAttemptsWhoseDateDoesNotMatchTheEssay() {
         LocalDate hoy = LocalDate.now(clock);
         Intento intento = intento(EstadoIntento.EN_PROGRESO, 51);
@@ -548,12 +694,38 @@ class EvaluacionServiceTest {
     }
 
     @Test
-    void usesTheStudentIdForTheHistoryQuery() {
+    void scopesTheHistoryQueryToTheAuthenticatedUserId() {
         when(resultadosRepository.historialUsuario(USUARIO_ID)).thenReturn(List.of());
 
         assertTrue(service.historial(USUARIO_ID).isEmpty());
 
         verify(resultadosRepository).historialUsuario(USUARIO_ID);
+    }
+
+    @Test
+    void calculatesProgressOnlyFromTheAuthenticatedUsersHistory() {
+        Integer adminId = 7;
+        ResultadosRepository.ResultadoProjection finalizado =
+                resultadoProjection(
+                        Instant.parse("2026-12-03T13:00:00Z"),
+                        Instant.parse("2026-12-03T13:05:00Z"));
+        when(finalizado.getPorcentaje()).thenReturn(new BigDecimal("80.00"));
+        ResultadosRepository.ResultadoProjection abandonado =
+                resultadoProjection(
+                        Instant.parse("2026-12-02T13:00:00Z"),
+                        Instant.parse("2026-12-02T13:05:00Z"));
+        when(abandonado.getEstado()).thenReturn("ABANDONADO");
+        when(resultadosRepository.historialUsuario(adminId))
+                .thenReturn(List.of(finalizado, abandonado));
+
+        var progreso = service.progreso(adminId);
+
+        assertEquals(new BigDecimal("80.00"), progreso.promedioGeneral());
+        assertEquals(new BigDecimal("80.00"), progreso.mejorResultado());
+        assertEquals(new BigDecimal("80.00"), progreso.ultimoResultado());
+        assertEquals(1, progreso.evaluacionesFinalizadas());
+        assertEquals(1, progreso.evaluacionesAbandonadas());
+        verify(resultadosRepository).historialUsuario(adminId);
     }
 
     private void prepararRespuesta(boolean respuestaCorrecta) {

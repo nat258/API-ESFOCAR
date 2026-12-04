@@ -46,8 +46,17 @@ no expira; una trivia siempre tiene duración `0`.
 
 ### `POST /api/ensayos/{id}/intentos`
 
-Solo ESTUDIANTE. Crea un intento nuevo; repetir la solicitud crea otro intento
-de simulacro.
+ESTUDIANTE y ADMINISTRADOR pueden iniciar un intento propio. Si el usuario ya
+tiene un intento `EN_PROGRESO` para el simulacro, recupera ese mismo intento;
+las solicitudes repetidas no crean duplicados. Si no existe uno en progreso,
+crea uno nuevo.
+
+- `201 Created`: intento creado.
+- `200 OK`: intento `EN_PROGRESO` recuperado, incluso si su tiempo ya expiró.
+
+El campo `expirado` indica si puede seguir respondiéndose. Un intento expirado
+se devuelve para informar su estado, pero no se pueden cargar preguntas ni
+registrar respuestas.
 
 Respuesta `201`:
 
@@ -66,10 +75,11 @@ Respuesta `201`:
 
 ### `GET /api/ensayos/{id}/intento-en-progreso`
 
-Solo ESTUDIANTE. Recupera el intento EN_PROGRESO más reciente del estudiante
-autenticado para ese simulacro; no requiere conocer `idIntento`. Devuelve `404`
-si no existe un intento en progreso. Si hay un límite de tiempo vencido,
-`expirado` será `true`.
+ESTUDIANTE y ADMINISTRADOR recuperan el intento `EN_PROGRESO` más reciente de
+su propio usuario para ese simulacro; no requiere conocer `idIntento`.
+Devuelve `404` si no existe un intento en progreso. En el flujo Iniciar /
+Continuar, ese `404` es esperado y significa que la aplicación puede llamar al
+POST de inicio. Si hay un límite de tiempo vencido, `expirado` será `true`.
 
 Respuesta `200`: mismo objeto y tipos que `POST /api/ensayos/{id}/intentos`.
 
@@ -296,8 +306,9 @@ llevar `fecha_trivia: null`.
 
 ### `GET /api/trivia/hoy`
 
-Obtiene la trivia y el intento de hoy del estudiante, si ya existe. Puede crear
-la fila diaria compartida de trivia; no crea el intento del usuario.
+ESTUDIANTE y ADMINISTRADOR obtienen la trivia y su propio intento de hoy, si ya
+existe. Puede crear la fila diaria compartida de trivia; no crea el intento del
+usuario.
 
 Respuesta `200`:
 
@@ -318,7 +329,8 @@ Respuesta `200`:
 
 ### `POST /api/trivia/hoy/iniciar`
 
-Inicia la trivia del día o recupera el intento ya existente del estudiante.
+ESTUDIANTE y ADMINISTRADOR inician la trivia del día o recuperan su intento ya
+existente.
 Restricciones de unicidad en PostgreSQL protegen solicitudes simultáneas.
 
 - `201 Created`: intento creado por primera vez.

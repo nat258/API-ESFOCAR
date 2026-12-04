@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.EnsayoDetalle;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.EnsayoResumen;
+import com.esfocar.evaluaciones.dto.EvaluacionDtos.InicioSimulacro;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.IntentoResumen;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.PerfilUsuario;
 import com.esfocar.evaluaciones.service.EvaluacionService;
@@ -49,11 +50,13 @@ public class EnsayoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(evaluacionService.iniciarSimulacro(
-                        id,
-                        estudiante.idUsuario()));
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
+        InicioSimulacro inicio = evaluacionService.iniciarSimulacro(
+                id,
+                usuario.idUsuario());
+        return ResponseEntity.status(
+                        inicio.creado() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(inicio.intento());
     }
 
     @GetMapping("/{id}/intento-en-progreso")
@@ -61,9 +64,9 @@ public class EnsayoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(evaluacionService.obtenerIntentoEnProgreso(
                 id,
-                estudiante.idUsuario()));
+                usuario.idUsuario()));
     }
 }
