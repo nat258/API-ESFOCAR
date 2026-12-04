@@ -163,6 +163,11 @@ public final class EvaluacionDtos {
             boolean creado) {
     }
 
+    public record InicioSimulacro(
+            IntentoResumen intento,
+            boolean creado) {
+    }
+
     public record ErrorApi(
             OffsetDateTime timestamp,
             int estado,

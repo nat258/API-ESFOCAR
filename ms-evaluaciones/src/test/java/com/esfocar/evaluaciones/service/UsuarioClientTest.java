@@ -53,7 +53,7 @@ class UsuarioClientTest {
                         """,
                         MediaType.APPLICATION_JSON));
 
-        var perfil = usuarioClient.validarEstudiante(jwt);
+        var perfil = usuarioClient.validarSesion(jwt);
 
         assertEquals(12, perfil.idUsuario());
         assertEquals("ESTUDIANTE", perfil.rol());
@@ -61,7 +61,7 @@ class UsuarioClientTest {
     }
 
     @Test
-    void rejectsMissingAndInvalidJwt() {
+    void rejectsMissingInvalidAndExpiredJwt() {
         ResponseStatusException missing = assertThrows(
                 ResponseStatusException.class,
                 () -> usuarioClient.validarSesion(null));
@@ -69,23 +69,44 @@ class UsuarioClientTest {
 
         server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
         ResponseStatusException invalid = assertThrows(
                 ResponseStatusException.class,
                 () -> usuarioClient.validarSesion("Bearer inválido"));
         assertEquals(HttpStatus.UNAUTHORIZED, invalid.getStatusCode());
+
+        ResponseStatusException expired = assertThrows(
+                ResponseStatusException.class,
+                () -> usuarioClient.validarSesion("Bearer expirado"));
+        assertEquals(HttpStatus.UNAUTHORIZED, expired.getStatusCode());
         server.verify();
     }
 
     @Test
-    void rejectsAdministratorOnStudentEndpoints() {
+    void acceptsAdministratorForEvaluationOperations() {
         server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
                 .andRespond(withSuccess(
                         "{\"idUsuario\":1,\"rol\":\"ADMINISTRADOR\",\"activo\":true}",
                         MediaType.APPLICATION_JSON));
 
+        var perfil = usuarioClient.validarSesion("Bearer admin");
+
+        assertEquals(1, perfil.idUsuario());
+        assertEquals("ADMINISTRADOR", perfil.rol());
+        server.verify();
+    }
+
+    @Test
+    void rejectsRolesOutsideStudentAndAdministrator() {
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andRespond(withSuccess(
+                        "{\"idUsuario\":7,\"rol\":\"INVITADO\",\"activo\":true}",
+                        MediaType.APPLICATION_JSON));
+
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> usuarioClient.validarEstudiante("Bearer admin"));
+                () -> usuarioClient.validarSesion("Bearer invitado"));
 
         assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
         server.verify();

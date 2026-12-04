@@ -17,6 +17,7 @@ import com.esfocar.evaluaciones.dto.EvaluacionDtos.EnsayoDetalle;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.EnsayoResumen;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.EvolucionAcademica;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.HistorialItem;
+import com.esfocar.evaluaciones.dto.EvaluacionDtos.InicioSimulacro;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.IntentoResumen;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.InicioTrivia;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.PreguntaPublica;
@@ -89,8 +90,24 @@ public class EvaluacionService {
     }
 
     @Transactional
-    public IntentoResumen iniciarSimulacro(Integer idEnsayo, Integer idUsuario) {
-        Ensayo ensayo = obtenerEnsayoSimulacroPublicado(idEnsayo);
+    public InicioSimulacro iniciarSimulacro(Integer idEnsayo, Integer idUsuario) {
+        Ensayo ensayo = bloquearEnsayoSimulacroPublicado(idEnsayo);
+        Intento existente = intentoRepository
+                .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
+                        idUsuario,
+                        idEnsayo,
+                        EstadoIntento.EN_PROGRESO)
+                .orElse(null);
+        if (existente != null) {
+            existente = intentoRepository
+                    .bloquearDeUsuario(existente.getIdIntento(), idUsuario)
+                    .orElse(null);
+        }
+        if (existente != null && existente.getEstado() == EstadoIntento.EN_PROGRESO) {
+            validarIntegridadIntento(existente, ensayo);
+            return new InicioSimulacro(resumenIntento(existente, ensayo), false);
+        }
+
         if (ensayoPreguntaRepository.countByIdIdEnsayo(idEnsayo) == 0) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -102,7 +119,8 @@ public class EvaluacionService {
         intento.setIdEnsayo(idEnsayo);
         intento.setFechaInicio(OffsetDateTime.now(clock));
         intento.setEstado(EstadoIntento.EN_PROGRESO);
-        return resumenIntento(intentoRepository.saveAndFlush(intento), ensayo);
+        Intento creado = intentoRepository.saveAndFlush(intento);
+        return new InicioSimulacro(resumenIntento(creado, ensayo), true);
     }
 
     @Transactional(readOnly = true)
@@ -500,6 +518,21 @@ public class EvaluacionService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Ensayo publicado no encontrado"));
+        validarSimulacro(ensayo);
+        return ensayo;
+    }
+
+    private Ensayo bloquearEnsayoSimulacroPublicado(Integer idEnsayo) {
+        Ensayo ensayo = ensayoRepository.bloquearPorId(idEnsayo)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Ensayo publicado no encontrado"));
+        if (!Boolean.TRUE.equals(ensayo.getActivo())
+                || !Boolean.TRUE.equals(ensayo.getPublicado())) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Ensayo publicado no encontrado");
+        }
         validarSimulacro(ensayo);
         return ensayo;
     }

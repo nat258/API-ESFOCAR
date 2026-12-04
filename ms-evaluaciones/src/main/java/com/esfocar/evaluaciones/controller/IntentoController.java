@@ -36,9 +36,9 @@ public class IntentoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.obtenerIntento(id, estudiante.idUsuario()));
+                evaluacionService.obtenerIntento(id, usuario.idUsuario()));
     }
 
     @GetMapping("/{id}/preguntas")
@@ -46,9 +46,9 @@ public class IntentoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.obtenerPreguntas(id, estudiante.idUsuario()));
+                evaluacionService.obtenerPreguntas(id, usuario.idUsuario()));
     }
 
     @PostMapping("/{id}/respuestas")
@@ -57,10 +57,10 @@ public class IntentoController {
             String authorization,
             @PathVariable Integer id,
             @Valid @RequestBody RegistrarRespuestaRequest solicitud) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(evaluacionService.registrarRespuesta(
                 id,
-                estudiante.idUsuario(),
+                usuario.idUsuario(),
                 solicitud.idPregunta(),
                 solicitud.idAlternativa()));
     }
@@ -70,9 +70,9 @@ public class IntentoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.finalizarIntento(id, estudiante.idUsuario()));
+                evaluacionService.finalizarIntento(id, usuario.idUsuario()));
     }
 
     @PostMapping("/{id}/abandonar")
@@ -80,9 +80,9 @@ public class IntentoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.abandonarIntento(id, estudiante.idUsuario()));
+                evaluacionService.abandonarIntento(id, usuario.idUsuario()));
     }
 
     @GetMapping("/{id}/resultado")
@@ -90,9 +90,9 @@ public class IntentoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.obtenerResultado(id, estudiante.idUsuario()));
+                evaluacionService.obtenerResultado(id, usuario.idUsuario()));
     }
 
     @GetMapping("/{id}/revision")
@@ -100,8 +100,8 @@ public class IntentoController {
             @RequestHeader(value = "Authorization", required = false)
             String authorization,
             @PathVariable Integer id) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.revisarIntento(id, estudiante.idUsuario()));
+                evaluacionService.revisarIntento(id, usuario.idUsuario()));
     }
 }

@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.EnsayoResumen;
+import com.esfocar.evaluaciones.dto.EvaluacionDtos.InicioSimulacro;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.IntentoResumen;
 import com.esfocar.evaluaciones.dto.EvaluacionDtos.PerfilUsuario;
 import com.esfocar.evaluaciones.service.EvaluacionService;
@@ -43,18 +44,20 @@ class EnsayoControllerTest {
 
     @Test
     void startsAttemptForAuthenticatedProfileAndNotForClientSuppliedIdentity() throws Exception {
-        when(usuarioClient.validarEstudiante("Bearer estudiante"))
+        when(usuarioClient.validarSesion("Bearer estudiante"))
                 .thenReturn(new PerfilUsuario(42, "ESTUDIANTE", true));
         when(evaluacionService.iniciarSimulacro(5, 42))
-                .thenReturn(new IntentoResumen(
-                        100,
-                        5,
-                        "Educación vial básica",
-                        "SIMULACRO",
-                        OffsetDateTime.parse("2026-12-03T10:00:00-03:00"),
-                        null,
-                        "EN_PROGRESO",
-                        false));
+                .thenReturn(new InicioSimulacro(
+                        new IntentoResumen(
+                                100,
+                                5,
+                                "Educación vial básica",
+                                "SIMULACRO",
+                                OffsetDateTime.parse("2026-12-03T10:00:00-03:00"),
+                                null,
+                                "EN_PROGRESO",
+                                false),
+                        true));
 
         mockMvc.perform(post("/api/ensayos/5/intentos")
                         .header("Authorization", "Bearer estudiante"))
@@ -70,7 +73,7 @@ class EnsayoControllerTest {
         doThrow(new ResponseStatusException(
                 HttpStatus.UNAUTHORIZED,
                 "Se requiere una sesión JWT válida"))
-                .when(usuarioClient).validarEstudiante(null);
+                .when(usuarioClient).validarSesion(null);
 
         mockMvc.perform(post("/api/ensayos/5/intentos"))
                 .andExpect(status().isUnauthorized());
@@ -102,7 +105,7 @@ class EnsayoControllerTest {
 
     @Test
     void retrievesTheStudentsInProgressAttemptByEssayId() throws Exception {
-        when(usuarioClient.validarEstudiante("Bearer estudiante"))
+        when(usuarioClient.validarSesion("Bearer estudiante"))
                 .thenReturn(new PerfilUsuario(42, "ESTUDIANTE", true));
         when(evaluacionService.obtenerIntentoEnProgreso(5, 42))
                 .thenReturn(new IntentoResumen(
@@ -122,5 +125,30 @@ class EnsayoControllerTest {
                 .andExpect(jsonPath("$.idEnsayo").value(5));
 
         verify(evaluacionService).obtenerIntentoEnProgreso(5, 42);
+    }
+
+    @Test
+    void reusesAnAdministratorsOwnInProgressAttempt() throws Exception {
+        when(usuarioClient.validarSesion("Bearer admin"))
+                .thenReturn(new PerfilUsuario(7, "ADMINISTRADOR", true));
+        when(evaluacionService.iniciarSimulacro(5, 7))
+                .thenReturn(new InicioSimulacro(
+                        new IntentoResumen(
+                                101,
+                                5,
+                                "Educación vial básica",
+                                "SIMULACRO",
+                                OffsetDateTime.parse("2026-12-03T10:00:00-03:00"),
+                                null,
+                                "EN_PROGRESO",
+                                false),
+                        false));
+
+        mockMvc.perform(post("/api/ensayos/5/intentos")
+                        .header("Authorization", "Bearer admin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idIntento").value(101));
+
+        verify(evaluacionService).iniciarSimulacro(5, 7);
     }
 }

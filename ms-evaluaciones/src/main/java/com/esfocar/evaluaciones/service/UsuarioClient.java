@@ -95,13 +95,4 @@ public class UsuarioClient {
         return perfil;
     }
 
-    public PerfilUsuario validarEstudiante(String authorization) {
-        PerfilUsuario perfil = validarSesion(authorization);
-        if (!"ESTUDIANTE".equals(perfil.rol())) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Esta operación está disponible solo para estudiantes");
-        }
-        return perfil;
-    }
 }

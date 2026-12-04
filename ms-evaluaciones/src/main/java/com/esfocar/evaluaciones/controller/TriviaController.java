@@ -28,18 +28,18 @@ public class TriviaController {
     public ResponseEntity<TriviaHoy> obtenerHoy(
             @RequestHeader(value = "Authorization", required = false)
             String authorization) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         return ResponseEntity.ok(
-                evaluacionService.obtenerTriviaHoy(estudiante.idUsuario()));
+                evaluacionService.obtenerTriviaHoy(usuario.idUsuario()));
     }
 
     @PostMapping("/hoy/iniciar")
     public ResponseEntity<IntentoResumen> iniciarHoy(
             @RequestHeader(value = "Authorization", required = false)
             String authorization) {
-        PerfilUsuario estudiante = usuarioClient.validarEstudiante(authorization);
+        PerfilUsuario usuario = usuarioClient.validarSesion(authorization);
         InicioTrivia inicio =
-                evaluacionService.iniciarTriviaHoy(estudiante.idUsuario());
+                evaluacionService.iniciarTriviaHoy(usuario.idUsuario());
         return ResponseEntity.status(
                         inicio.creado() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(inicio.intento());
