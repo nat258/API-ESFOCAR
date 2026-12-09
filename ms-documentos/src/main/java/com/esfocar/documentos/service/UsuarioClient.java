@@ -14,6 +14,8 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Set;
+
 @Service
 public class UsuarioClient {
     static final String TOKEN_HEADER = "X-Internal-Token";
@@ -39,6 +41,24 @@ public class UsuarioClient {
     }
 
     public void validarAdministrador(String authorization) {
+        validarRoles(
+                authorization,
+                Set.of("ADMINISTRADOR"),
+                "Se requiere el rol ADMINISTRADOR");
+    }
+
+    public void validarProfesorOAdministrador(String authorization) {
+        validarRoles(
+                authorization,
+                Set.of("PROFESOR", "ADMINISTRADOR"),
+                "Se requiere el rol PROFESOR o ADMINISTRADOR");
+    }
+
+    private void validarRoles(
+            String authorization,
+            Set<String> rolesPermitidos,
+            String mensajeRechazo) {
+
         if (authorization == null
                 || !authorization.startsWith("Bearer ")
                 || authorization.substring(7).isBlank()) {
@@ -62,7 +82,7 @@ public class UsuarioClient {
             if (exception.getStatusCode().value() == HttpStatus.FORBIDDEN.value()) {
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
-                        "Se requiere el rol ADMINISTRADOR",
+                        mensajeRechazo,
                         exception);
             }
             throw servicioNoDisponible(exception);
@@ -88,14 +108,14 @@ public class UsuarioClient {
                     "ms-usuarios devolvio un perfil invalido");
         }
 
-        if (!"ADMINISTRADOR".equals(perfil.rol())) {
-            log.warn("Perfil rechazado para operación administrativa; rol={}", perfil.rol());
+        if (!rolesPermitidos.contains(perfil.rol())) {
+            log.warn("Perfil rechazado para la operación; rol={}", perfil.rol());
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Se requiere el rol ADMINISTRADOR");
+                    mensajeRechazo);
         }
 
-        log.info("ms-usuarios confirmó el rol ADMINISTRADOR");
+        log.info("ms-usuarios confirmó un rol permitido; rol={}", perfil.rol());
     }
 
     public void validarUsuarioActivo(Integer idUsuario) {

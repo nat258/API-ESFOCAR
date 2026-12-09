@@ -107,6 +107,34 @@ class UsuarioClientTest {
     }
 
     @Test
+    void forwardsJwtAndAcceptsProfessorProfileForUpload() {
+        String authorization = "Bearer jwt-profesor";
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(UsuarioClient.TOKEN_HEADER, SERVICE_TOKEN))
+                .andExpect(header("Authorization", authorization))
+                .andRespond(withSuccess(
+                        "{\"rol\":\"PROFESOR\"}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+
+        assertDoesNotThrow(
+                () -> usuarioClient.validarProfesorOAdministrador(authorization));
+        server.verify();
+    }
+
+    @Test
+    void acceptsAdministratorForUpload() {
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andRespond(withSuccess(
+                        "{\"rol\":\"ADMINISTRADOR\"}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+
+        assertDoesNotThrow(
+                () -> usuarioClient.validarProfesorOAdministrador("Bearer jwt-admin"));
+        server.verify();
+    }
+
+    @Test
     void rejectsStudentProfile() {
         server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
                 .andRespond(withSuccess(
@@ -116,6 +144,21 @@ class UsuarioClientTest {
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
                 () -> usuarioClient.validarAdministrador("Bearer jwt-estudiante"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        server.verify();
+    }
+
+    @Test
+    void rejectsStudentForUpload() {
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andRespond(withSuccess(
+                        "{\"rol\":\"ESTUDIANTE\"}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> usuarioClient.validarProfesorOAdministrador("Bearer jwt-estudiante"));
 
         assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
         server.verify();

@@ -87,6 +87,7 @@ public class UsuarioClient {
         }
 
         if (!"ESTUDIANTE".equals(perfil.rol())
+                && !"PROFESOR".equals(perfil.rol())
                 && !"ADMINISTRADOR".equals(perfil.rol())) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
