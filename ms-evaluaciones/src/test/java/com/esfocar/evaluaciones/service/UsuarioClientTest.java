@@ -98,7 +98,25 @@ class UsuarioClientTest {
     }
 
     @Test
-    void rejectsRolesOutsideStudentAndAdministrator() {
+    void acceptsProfessorForEvaluationOperations() {
+        String jwt = "Bearer profesor";
+        server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", jwt))
+                .andExpect(header("X-Internal-Token", INTERNAL_TOKEN))
+                .andRespond(withSuccess(
+                        "{\"idUsuario\":2,\"rol\":\"PROFESOR\",\"activo\":true}",
+                        MediaType.APPLICATION_JSON));
+
+        var perfil = usuarioClient.validarSesion(jwt);
+
+        assertEquals(2, perfil.idUsuario());
+        assertEquals("PROFESOR", perfil.rol());
+        server.verify();
+    }
+
+    @Test
+    void rejectsRolesOutsideAllowedEvaluationRoles() {
         server.expect(requestTo(BASE_URL + "/api/usuarios/perfil"))
                 .andRespond(withSuccess(
                         "{\"idUsuario\":7,\"rol\":\"INVITADO\",\"activo\":true}",

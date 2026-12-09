@@ -72,7 +72,7 @@ public class DocumentoController {
             String authorization,
             @Valid @RequestBody CrearDocumentoDTO dto) {
 
-        usuarioClient.validarAdministrador(authorization);
+        usuarioClient.validarProfesorOAdministrador(authorization);
 
         // Registrar nuevo documento
         DocumentoDTO documento =
@@ -95,7 +95,7 @@ public class DocumentoController {
                 archivo.getSize());
 
         try {
-            usuarioClient.validarAdministrador(authorization);
+            usuarioClient.validarProfesorOAdministrador(authorization);
         } catch (ResponseStatusException exception) {
             log.warn(
                     "Validación de administrador rechazada; HTTP {}",

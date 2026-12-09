@@ -115,6 +115,12 @@ public class SecurityConfig {
                     "/api/conexion"
                 ).permitAll()
 
+                // Health check de Render sin exponer informacion interna
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/actuator/health"
+                ).permitAll()
+
                 // Validacion interna, protegida por el token de servicio
                 .requestMatchers(
                     HttpMethod.GET,
@@ -127,6 +133,7 @@ public class SecurityConfig {
                     "/api/usuarios/perfil"
                 ).hasAnyRole(
                     "ESTUDIANTE",
+                    "PROFESOR",
                     "ADMINISTRADOR")
 
                 .requestMatchers(
