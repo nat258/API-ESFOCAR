@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -213,7 +214,83 @@ class EvaluacionServiceTest {
                 () -> service.registrarRespuesta(
                         INTENTO_ID, USUARIO_ID, PREGUNTA_ID, ALTERNATIVA_ID));
         assertEquals(HttpStatus.CONFLICT, vencidoException.getStatusCode());
+        assertEquals(EstadoIntento.FINALIZADO, vencido.getEstado());
+        assertEquals(
+                vencido.getFechaInicio().plusMinutes(15),
+                vencido.getFechaTermino());
+        verify(intentoRepository).saveAndFlush(vencido);
         verify(respuestaRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void expiresAtTheExactDeadline() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        Intento intento = intento(
+                EstadoIntento.EN_PROGRESO,
+                ENSAYO_ID,
+                OffsetDateTime.now(clock).minusMinutes(15));
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(intento));
+        when(ensayoRepository.findById(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+
+        ResponseStatusException respuesta = assertThrows(
+                ResponseStatusException.class,
+                () -> service.registrarRespuesta(
+                        INTENTO_ID, USUARIO_ID, PREGUNTA_ID, ALTERNATIVA_ID));
+
+        assertEquals(HttpStatus.CONFLICT, respuesta.getStatusCode());
+        assertEquals(EstadoIntento.FINALIZADO, intento.getEstado());
+        assertEquals(
+                intento.getFechaInicio().plusMinutes(15),
+                intento.getFechaTermino());
+        verify(intentoRepository).saveAndFlush(intento);
+        verify(respuestaRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void deadlineUsesTheAbsoluteInstantAcrossOffsets() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        Intento intento = intento(
+                EstadoIntento.EN_PROGRESO,
+                ENSAYO_ID,
+                OffsetDateTime.parse("2026-12-03T12:45:00-03:00"));
+        Clock clockUtc = Clock.fixed(
+                Instant.parse("2026-12-03T16:00:00Z"),
+                ZoneId.of("UTC"));
+        EvaluacionService serviceUtc = new EvaluacionService(
+                ensayoRepository,
+                ensayoPreguntaRepository,
+                intentoRepository,
+                preguntaRepository,
+                alternativaRepository,
+                respuestaRepository,
+                resultadosRepository,
+                clockUtc);
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(intento));
+        when(ensayoRepository.findById(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> serviceUtc.registrarRespuesta(
+                        INTENTO_ID, USUARIO_ID, PREGUNTA_ID, ALTERNATIVA_ID));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals(EstadoIntento.FINALIZADO, intento.getEstado());
+        assertEquals(
+                Instant.parse("2026-12-03T16:00:00Z"),
+                intento.getFechaTermino().toInstant());
+    }
+
+    @Test
+    void allowsAResponseBeforeTheDeadline() {
+        prepararRespuesta(true);
+
+        RespuestaCorregida respuesta = service.registrarRespuesta(
+                INTENTO_ID, USUARIO_ID, PREGUNTA_ID, ALTERNATIVA_ID);
+
+        assertTrue(respuesta.esCorrecta());
+        verify(respuestaRepository).saveAndFlush(any(Respuesta.class));
     }
 
     @Test
@@ -487,7 +564,7 @@ class EvaluacionServiceTest {
     }
 
     @Test
-    void returnsAnExpiredInProgressAttemptWithoutCreatingAnother() {
+    void closesAnExpiredAttemptAndCreatesANewOne() {
         Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
         Intento existente = intento(
                 EstadoIntento.EN_PROGRESO,
@@ -500,12 +577,78 @@ class EvaluacionServiceTest {
                 .thenReturn(Optional.of(existente));
         when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
                 .thenReturn(Optional.of(existente));
+        when(intentoRepository.saveAndFlush(any(Intento.class)))
+                .thenAnswer(invocation -> {
+                    Intento intento = invocation.getArgument(0);
+                    if (intento.getIdIntento() == null) {
+                        intento.setIdIntento(11);
+                    }
+                    return intento;
+                });
+        when(ensayoPreguntaRepository.countByIdIdEnsayo(ENSAYO_ID)).thenReturn(5L);
 
         InicioSimulacro inicio = service.iniciarSimulacro(ENSAYO_ID, USUARIO_ID);
 
-        assertFalse(inicio.creado());
-        assertTrue(inicio.intento().expirado());
-        verify(intentoRepository, never()).saveAndFlush(any());
+        assertTrue(inicio.creado());
+        assertEquals(11, inicio.intento().idIntento());
+        assertEquals(EstadoIntento.FINALIZADO, existente.getEstado());
+        assertEquals(
+                existente.getFechaInicio().plusMinutes(15),
+                existente.getFechaTermino());
+        verify(intentoRepository).saveAndFlush(existente);
+        verify(intentoRepository, times(2)).saveAndFlush(any(Intento.class));
+    }
+
+    @Test
+    void expiredAttemptIsNoLongerReturnedAsInProgress() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        Intento vencido = intento(
+                EstadoIntento.EN_PROGRESO,
+                ENSAYO_ID,
+                OffsetDateTime.now(clock).minusMinutes(16));
+        when(ensayoRepository.findByIdEnsayoAndTipoEvaluacionAndActivoTrueAndPublicadoTrue(
+                ENSAYO_ID, TipoEvaluacion.SIMULACRO))
+                .thenReturn(Optional.of(ensayo));
+        when(intentoRepository
+                .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
+                        USUARIO_ID, ENSAYO_ID, EstadoIntento.EN_PROGRESO))
+                .thenReturn(Optional.of(vencido));
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(vencido));
+        when(intentoRepository.saveAndFlush(vencido)).thenReturn(vencido);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.obtenerIntentoEnProgreso(ENSAYO_ID, USUARIO_ID));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals(EstadoIntento.FINALIZADO, vencido.getEstado());
+        assertEquals(
+                vencido.getFechaInicio().plusMinutes(15),
+                vencido.getFechaTermino());
+        verify(intentoRepository).saveAndFlush(vencido);
+    }
+
+    @Test
+    void expiredAttemptRemainsAvailableForHistoryAfterItIsClosed() {
+        Ensayo ensayo = ensayo(TipoEvaluacion.SIMULACRO);
+        Intento vencido = intento(
+                EstadoIntento.EN_PROGRESO,
+                ENSAYO_ID,
+                OffsetDateTime.now(clock).minusMinutes(16));
+        when(intentoRepository.findByIdIntentoAndIdUsuario(INTENTO_ID, USUARIO_ID))
+                .thenReturn(Optional.of(vencido));
+        when(ensayoRepository.findById(ENSAYO_ID)).thenReturn(Optional.of(ensayo));
+        when(intentoRepository.saveAndFlush(vencido)).thenReturn(vencido);
+
+        var recuperado = service.obtenerIntento(INTENTO_ID, USUARIO_ID);
+
+        assertEquals("FINALIZADO", recuperado.estado());
+        assertFalse(recuperado.expirado());
+        assertEquals(
+                vencido.getFechaInicio().plusMinutes(15),
+                recuperado.fechaTermino());
+        verify(intentoRepository).saveAndFlush(vencido);
     }
 
     @Test
@@ -618,6 +761,8 @@ class EvaluacionServiceTest {
         when(intentoRepository
                 .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
                         USUARIO_ID, ENSAYO_ID, EstadoIntento.EN_PROGRESO))
+                .thenReturn(Optional.of(intento));
+        when(intentoRepository.bloquearDeUsuario(INTENTO_ID, USUARIO_ID))
                 .thenReturn(Optional.of(intento));
 
         var recuperado = service.obtenerIntentoEnProgreso(ENSAYO_ID, USUARIO_ID);

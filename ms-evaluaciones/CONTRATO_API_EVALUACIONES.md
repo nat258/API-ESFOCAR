@@ -48,15 +48,16 @@ no expira; una trivia siempre tiene duración `0`.
 
 ESTUDIANTE y ADMINISTRADOR pueden iniciar un intento propio. Si el usuario ya
 tiene un intento `EN_PROGRESO` para el simulacro, recupera ese mismo intento;
-las solicitudes repetidas no crean duplicados. Si no existe uno en progreso,
-crea uno nuevo.
+las solicitudes repetidas no crean duplicados. Si el intento activo alcanzó su
+límites, se cierra automáticamente como `FINALIZADO` con `fechaTermino` igual
+al límite y se crea uno nuevo. Si no existe uno en progreso, crea uno nuevo.
 
 - `201 Created`: intento creado.
-- `200 OK`: intento `EN_PROGRESO` recuperado, incluso si su tiempo ya expiró.
+- `200 OK`: intento `EN_PROGRESO` recuperado mientras aún esté dentro del límite.
+- `201 Created`: se creó un nuevo intento después de cerrar uno vencido.
 
-El campo `expirado` indica si puede seguir respondiéndose. Un intento expirado
-se devuelve para informar su estado, pero no se pueden cargar preguntas ni
-registrar respuestas.
+El campo `expirado` indica si el intento alcanzó su límite. Los intentos vencidos
+se cierran como `FINALIZADO` y no se devuelven como activos.
 
 Respuesta `201`:
 
@@ -79,7 +80,8 @@ ESTUDIANTE y ADMINISTRADOR recuperan el intento `EN_PROGRESO` más reciente de
 su propio usuario para ese simulacro; no requiere conocer `idIntento`.
 Devuelve `404` si no existe un intento en progreso. En el flujo Iniciar /
 Continuar, ese `404` es esperado y significa que la aplicación puede llamar al
-POST de inicio. Si hay un límite de tiempo vencido, `expirado` será `true`.
+POST de inicio. Si existe un intento vencido, el servidor lo cierra como
+`FINALIZADO` antes de responder `404`; conserva sus respuestas y historial.
 
 Respuesta `200`: mismo objeto y tipos que `POST /api/ensayos/{id}/intentos`.
 
