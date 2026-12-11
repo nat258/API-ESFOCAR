@@ -103,6 +103,11 @@ public class EvaluacionService {
                     .bloquearDeUsuario(existente.getIdIntento(), idUsuario)
                     .orElse(null);
         }
+        if (existente != null
+                && existente.getEstado() == EstadoIntento.EN_PROGRESO
+                && finalizarSiExpiro(existente, ensayo)) {
+            existente = null;
+        }
         if (existente != null && existente.getEstado() == EstadoIntento.EN_PROGRESO) {
             validarIntegridadIntento(existente, ensayo);
             return new InicioSimulacro(resumenIntento(existente, ensayo), false);
@@ -123,10 +128,10 @@ public class EvaluacionService {
         return new InicioSimulacro(resumenIntento(creado, ensayo), true);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public IntentoResumen obtenerIntentoEnProgreso(Integer idEnsayo, Integer idUsuario) {
         Ensayo ensayo = obtenerEnsayoSimulacroPublicado(idEnsayo);
-        Intento intento = intentoRepository
+        Intento candidato = intentoRepository
                 .findFirstByIdUsuarioAndIdEnsayoAndEstadoOrderByFechaInicioDesc(
                         idUsuario,
                         idEnsayo,
@@ -134,7 +139,17 @@ public class EvaluacionService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "No hay un intento en progreso para este ensayo"));
+        Intento intento = intentoRepository
+                .bloquearDeUsuario(candidato.getIdIntento(), idUsuario)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No hay un intento en progreso para este ensayo"));
         validarIntegridadIntento(intento, ensayo);
+        if (finalizarSiExpiro(intento, ensayo)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "No hay un intento en progreso para este ensayo");
+        }
         return resumenIntento(intento, ensayo);
     }
 
@@ -175,14 +190,14 @@ public class EvaluacionService {
                 creados > 0);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public IntentoResumen obtenerIntento(Integer idIntento, Integer idUsuario) {
         Intento intento = obtenerIntentoDeUsuario(idIntento, idUsuario);
         Ensayo ensayo = obtenerEnsayoPorId(intento.getIdEnsayo());
         return resumenIntento(intento, ensayo);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PreguntaPublica> obtenerPreguntas(Integer idIntento, Integer idUsuario) {
         Intento intento = obtenerIntentoDeUsuario(idIntento, idUsuario);
         validarEnProgreso(intento);
@@ -235,7 +250,11 @@ public class EvaluacionService {
         validarEnProgreso(intento);
         Ensayo ensayo = obtenerEnsayoPorId(intento.getIdEnsayo());
         validarIntegridadIntento(intento, ensayo);
-        validarDentroDelTiempo(intento, ensayo);
+        if (finalizarSiExpiro(intento, ensayo)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "El tiempo permitido para responder este ensayo expiró");
+        }
 
         if (!ensayoPreguntaRepository.existsById(
                 new EnsayoPreguntaId(ensayo.getIdEnsayo(), idPregunta))) {
@@ -315,7 +334,7 @@ public class EvaluacionService {
         return resumenIntento(abandonado, obtenerEnsayoPorId(abandonado.getIdEnsayo()));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Resultado obtenerResultado(Integer idIntento, Integer idUsuario) {
         Intento intento = obtenerIntentoDeUsuario(idIntento, idUsuario);
         if (intento.getEstado() != EstadoIntento.FINALIZADO) {
@@ -556,7 +575,9 @@ public class EvaluacionService {
     private Intento obtenerIntentoDeUsuario(Integer idIntento, Integer idUsuario) {
         Intento intento = intentoRepository.findByIdIntentoAndIdUsuario(idIntento, idUsuario)
                 .orElseThrow(() -> noEncontrado());
-        validarIntegridadIntento(intento, obtenerEnsayoPorId(intento.getIdEnsayo()));
+        Ensayo ensayo = obtenerEnsayoPorId(intento.getIdEnsayo());
+        validarIntegridadIntento(intento, ensayo);
+        finalizarSiExpiro(intento, ensayo);
         return intento;
     }
 
@@ -580,23 +601,39 @@ public class EvaluacionService {
     }
 
     private void validarDentroDelTiempo(Intento intento, Ensayo ensayo) {
-        if (ensayo.getTipoEvaluacion() == TipoEvaluacion.SIMULACRO
-                && ensayo.getDuracionMinutos() != null
-                && OffsetDateTime.now(clock)
-                        .isAfter(intento.getFechaInicio()
-                                .plusMinutes(ensayo.getDuracionMinutos()))) {
+        if (finalizarSiExpiro(intento, ensayo)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "El tiempo permitido para responder este ensayo expiró");
         }
     }
 
+    private boolean finalizarSiExpiro(Intento intento, Ensayo ensayo) {
+        if (intento.getEstado() != EstadoIntento.EN_PROGRESO
+                || ensayo.getTipoEvaluacion() != TipoEvaluacion.SIMULACRO
+                || ensayo.getDuracionMinutos() == null) {
+            return false;
+        }
+
+        OffsetDateTime fechaLimite = intento.getFechaInicio()
+                .plusMinutes(ensayo.getDuracionMinutos());
+        if (OffsetDateTime.now(clock).isBefore(fechaLimite)) {
+            return false;
+        }
+
+        intento.setEstado(EstadoIntento.FINALIZADO);
+        intento.setFechaTermino(fechaLimite);
+        intentoRepository.saveAndFlush(intento);
+        return true;
+    }
+
     private IntentoResumen resumenIntento(Intento intento, Ensayo ensayo) {
         boolean expirado = intento.getEstado() == EstadoIntento.EN_PROGRESO
                 && ensayo.getTipoEvaluacion() == TipoEvaluacion.SIMULACRO
                 && ensayo.getDuracionMinutos() != null
-                && OffsetDateTime.now(clock).isAfter(
-                        intento.getFechaInicio().plusMinutes(ensayo.getDuracionMinutos()));
+                && !OffsetDateTime.now(clock).isBefore(
+                        intento.getFechaInicio()
+                                .plusMinutes(ensayo.getDuracionMinutos()));
         return new IntentoResumen(
                 intento.getIdIntento(),
                 ensayo.getIdEnsayo(),
