@@ -37,12 +37,19 @@ Configura estas variables en Render:
 | `DB_USER` | Sí | Usuario configurado para la base Neon |
 | `DB_PASSWORD` | Sí | Contraseña de la base Neon |
 | `MS_USUARIOS_INTERNAL_TOKEN` | Sí | El mismo token interno usado por `ms-usuarios` |
-| `MS_USUARIOS_BASE_URL` | Sí en Render | URL pública HTTPS asignada por Render a `ms-usuarios` |
+| `MS_USUARIOS_BASE_URL` | Sí | `https://ms-usuarios-50y7.onrender.com` |
 | `SUPABASE_URL` | Sí | URL del proyecto Supabase |
 | `SUPABASE_SECRET_KEY` | Sí | Clave de servidor para Supabase Storage |
 | `PORT` | La proporciona Render | No ingresar manualmente |
 
 El bucket se mantiene configurado como `documentos-esfocar`.
+
+El Dockerfile de `ms-documentos` activa el perfil `render` por defecto. Ese
+perfil usa `https://ms-usuarios-50y7.onrender.com` como valor predeterminado
+para `MS_USUARIOS_BASE_URL`. Configura de todas formas `MS_USUARIOS_BASE_URL`
+explícitamente en Render. La URL debe ser HTTPS y no debe terminar en una ruta
+de API. Para desarrollo con Docker, `SPRING_PROFILES_ACTIVE=local` conserva la
+configuración de `application.properties` y su destino `http://localhost:8080`.
 
 ## `ms-evaluaciones`
 
@@ -61,9 +68,11 @@ Configura estas variables en Render:
 
 1. Desplegar `ms-usuarios`.
 2. Copiar la URL pública HTTPS que Render asigna.
-3. Configurar esa URL como `MS_USUARIOS_BASE_URL` en `ms-documentos` y `ms-evaluaciones`.
-4. Desplegar los otros dos servicios.
-5. Comprobar `/actuator/health` en cada URL pública.
+3. En `ms-documentos`, configurar
+   `MS_USUARIOS_BASE_URL=https://ms-usuarios-50y7.onrender.com`.
+4. Configurar esa URL como `MS_USUARIOS_BASE_URL` en `ms-evaluaciones`.
+5. Desplegar los otros dos servicios.
+6. Comprobar `/actuator/health` en cada URL pública.
 
 Los servicios Free deben comunicarse usando direcciones públicas HTTPS. No uses `localhost` ni direcciones privadas de Render para `MS_USUARIOS_BASE_URL`.
 
