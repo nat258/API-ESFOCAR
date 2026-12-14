@@ -8,6 +8,7 @@ import com.esfocar.esfocar_api.repository.UsuarioRepository;
 import com.esfocar.esfocar_api.repository.RolRepository;
 
 import com.esfocar.esfocar_api.dto.RegistroUsuarioDTO;
+import com.esfocar.esfocar_api.dto.CambiarRolDTO;
 import com.esfocar.esfocar_api.dto.ActualizarUsuarioDTO;
 import com.esfocar.esfocar_api.dto.UsuarioDTO;
 
@@ -29,6 +30,9 @@ import java.nio.charset.StandardCharsets;
 @Service
 @RequiredArgsConstructor
 public class UsuarioService {
+
+    private static final List<String> ROLES_PERMITIDOS =
+            List.of("ESTUDIANTE", "PROFESOR", "ADMINISTRADOR");
 
     private final UsuarioRepository usuarioRepository;
     private final RolRepository rolRepository;
@@ -208,6 +212,64 @@ public class UsuarioService {
     }
 
     // ==========================================
+    // CAMBIAR ROL ADMINISTRATIVO
+    // ==========================================
+
+    @Transactional
+    public UsuarioDTO cambiarRol(
+            Integer id,
+            CambiarRolDTO dto) {
+
+        Usuario usuario = obtenerUsuarioPorId(id);
+        String nombreRol = dto.getRol();
+
+        if (!ROLES_PERMITIDOS.contains(nombreRol)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El rol debe ser ESTUDIANTE, PROFESOR o ADMINISTRADOR");
+        }
+
+        Rol rol = rolRepository
+                .findByNombre(nombreRol)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.INTERNAL_SERVER_ERROR,
+                                "No se encontro el rol solicitado"));
+
+        usuario.setRol(rol);
+
+        Usuario actualizado =
+                usuarioRepository.saveAndFlush(usuario);
+
+        return convertirADTO(actualizado);
+    }
+
+    // ==========================================
+    // REACTIVAR USUARIO
+    // ==========================================
+
+    @Transactional
+    public UsuarioDTO reactivarUsuario(Integer id) {
+
+        Usuario usuario = obtenerUsuarioPorId(id);
+
+        if (Boolean.TRUE.equals(usuario.getActivo())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "El usuario ya se encuentra activo");
+        }
+
+        usuario.setActivo(true);
+
+        Usuario reactivado =
+                usuarioRepository.saveAndFlush(usuario);
+
+        return convertirADTO(reactivado);
+    }
+
+    // ==========================================
     // DESACTIVAR ESTUDIANTE
     // ELIMINACION LOGICA
     // ==========================================
@@ -238,12 +300,7 @@ public class UsuarioService {
 
     private Usuario obtenerUsuarioActivo(Integer id) {
 
-        Usuario usuario = usuarioRepository
-                .findById(id)
-                .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Usuario no encontrado"));
+        Usuario usuario = obtenerUsuarioPorId(id);
 
         if (!Boolean.TRUE.equals(usuario.getActivo())) {
 
@@ -253,6 +310,16 @@ public class UsuarioService {
         }
 
         return usuario;
+    }
+
+    private Usuario obtenerUsuarioPorId(Integer id) {
+
+        return usuarioRepository
+                .findById(id)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Usuario no encontrado"));
     }
 
     // ==========================================

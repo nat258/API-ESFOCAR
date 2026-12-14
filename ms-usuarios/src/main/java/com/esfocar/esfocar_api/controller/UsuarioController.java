@@ -2,6 +2,7 @@
 package com.esfocar.esfocar_api.controller;
 
 import com.esfocar.esfocar_api.dto.UsuarioDTO;
+import com.esfocar.esfocar_api.dto.CambiarRolDTO;
 import com.esfocar.esfocar_api.dto.ActualizarUsuarioDTO;
 import com.esfocar.esfocar_api.service.UsuarioService;
 
@@ -9,11 +10,9 @@ import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -64,27 +63,50 @@ public class UsuarioController {
                 usuarioService.listarEstudiantes());
     }
 
-    // BUSCAR ESTUDIANTE POR ID
+    // BUSCAR USUARIO POR ID
     // SOLO ADMINISTRADOR
     @GetMapping("/{id}")
-    public ResponseEntity<UsuarioDTO> buscarEstudiante(
+    public ResponseEntity<UsuarioDTO> buscarUsuario(
             @PathVariable("id") Integer id) {
 
         return ResponseEntity.ok(
-                obtenerEstudiante(id));
+                usuarioService.buscarPorId(id));
     }
 
-    // ACTUALIZAR ESTUDIANTE
+    // ACTUALIZAR USUARIO
     // SOLO ADMINISTRADOR
     @PutMapping("/{id}")
-    public ResponseEntity<UsuarioDTO> actualizarEstudiante(
+    public ResponseEntity<UsuarioDTO> actualizarUsuario(
             @PathVariable("id") Integer id,
             @Valid @RequestBody ActualizarUsuarioDTO dto) {
 
-        obtenerEstudiante(id);
-
         UsuarioDTO usuario =
                 usuarioService.actualizarUsuario(id, dto);
+
+        return ResponseEntity.ok(usuario);
+    }
+
+    // CAMBIAR ROL
+    // SOLO ADMINISTRADOR
+    @PutMapping("/{id}/rol")
+    public ResponseEntity<UsuarioDTO> cambiarRol(
+            @PathVariable("id") Integer id,
+            @Valid @RequestBody CambiarRolDTO dto) {
+
+        UsuarioDTO usuario =
+                usuarioService.cambiarRol(id, dto);
+
+        return ResponseEntity.ok(usuario);
+    }
+
+    // REACTIVAR USUARIO
+    // SOLO ADMINISTRADOR
+    @PutMapping("/{id}/reactivacion")
+    public ResponseEntity<UsuarioDTO> reactivarUsuario(
+            @PathVariable("id") Integer id) {
+
+        UsuarioDTO usuario =
+                usuarioService.reactivarUsuario(id);
 
         return ResponseEntity.ok(usuario);
     }
@@ -98,22 +120,6 @@ public class UsuarioController {
         usuarioService.desactivarUsuario(id);
 
         return ResponseEntity.noContent().build();
-    }
-
-    // VERIFICAR ROL DEL USUARIO CONSULTADO
-    private UsuarioDTO obtenerEstudiante(Integer id) {
-
-        UsuarioDTO usuario =
-                usuarioService.buscarPorId(id);
-
-        if (!"ESTUDIANTE".equals(usuario.getRol())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Estudiante no encontrado");
-        }
-
-        return usuario;
     }
 
     // VALIDAR SI UN USUARIO EXISTE Y ESTA ACTIVO
