@@ -1,6 +1,7 @@
 
 package com.esfocar.esfocar_api.dto;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import jakarta.validation.constraints.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -42,4 +43,13 @@ public class ActualizarUsuarioDTO {
 
     @Size(max = 2048)
     private String fotoPerfilUrl;
+
+    @JsonAnySetter
+    public void rechazarCampoDesconocido(
+            String nombre,
+            Object valor) {
+
+        throw new IllegalArgumentException(
+                "Campo no permitido: " + nombre);
+    }
 }
